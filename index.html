@@ -391,8 +391,8 @@ const chCats=['Todas','Películas','Comedia','Infantil','Noticias','Deportes','M
    LISTAS POR DEFECTO
    ========================================================= */
 const defaultSources = [
- { name: 'IPTV-org Colombia', url: 'https://iptv-org.github.io/iptv/countries/co.m3u' },
- { name: 'IPTV-org Global', url: 'https://iptv-org.github.io/iptv/index.m3u' }
+ { url: 'https://iptv-org.github.io/iptv/countries/co.m3u' },
+ { url: 'https://iptv-org.github.io/iptv/index.m3u' }
 ];
 
 async function fetchWithCORS(url) {
@@ -527,6 +527,8 @@ async function idb(mode,fn){
 }
 async function loadSources(){
  try{sources=(await idb('readonly',s=>s.getAll()))||[]}catch{sources=[]}
+ // Las listas que vienen de un link se muestran con el link completo como nombre
+ for(const s of sources){ if(s.url && s.name!==s.url){ s.name=s.url; try{await idb('readwrite',st=>st.put(s))}catch{} } }
  sources.sort((a,b)=>a.added-b.added);
  channels=sources.flatMap(s=>s.channels);
 }
@@ -762,15 +764,16 @@ $('configChannelsBtn').onclick = async () => {
   for (const ds of defaultSources) {
     if (sources.some(s => s.url === ds.url)) continue;
 
-    notify(`Descargando ${ds.name}...`);
+    notify(`Descargando ${ds.url}...`);
     const text = await fetchWithCORS(ds.url);
     
     if (text) {
-      const list = parseM3U(text, 's' + Date.now() + Math.floor(Math.random()*1000));
+      const sid = 's' + Date.now() + Math.floor(Math.random()*1000);
+      const list = parseM3U(text, sid);
       if (list.length) {
         await saveSource({ 
-          id: 's' + Date.now() + Math.floor(Math.random()*1000), 
-          name: ds.name, type: 'URL', url: ds.url, added: Date.now(), channels: list 
+          id: sid, 
+          name: ds.url, type: 'URL', url: ds.url, added: Date.now(), channels: list 
         });
         addedCount++;
       }
