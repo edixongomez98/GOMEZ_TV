@@ -1,6 +1,12 @@
+[[redirects]]
+  from = "/iptv/*"
+  to = "http://tu-servidor-iptv.com/:splat"
+  status = 200
+  force = true
+
 [[headers]]
   for = "/*"
-  [headers.values]
-    Access-Control-Allow-Origin = "*"
-    Access-Control-Allow-Methods = "GET, HEAD, OPTIONS"
-    Access-Control-Allow-Headers = "*"
+    [headers.values]
+      Access-Control-Allow-Origin = "*"
+      Access-Control-Allow-Methods = "GET, HEAD, OPTIONS"
+      Access-Control-Allow-Headers = "*"
