@@ -349,7 +349,7 @@ footer .rights{display:block;font-size:10px;letter-spacing:2px;color:#4d545c} fo
    </div>
 
    <p style="font-size: 11px; margin-top: 15px; color: #7d868e; text-align: center;">
-     Nota: El instalador automático no aparece porque la app se está ejecutando en un servidor local. Si la subes a un hosting (HTTPS) funcionará automáticamente.
+     Si tu navegador no muestra la ventana de instalación automática, usa los pasos de arriba desde su menú.
    </p>
    
    <div class="install-actions">
@@ -479,23 +479,13 @@ function generateProceduralLogoDataUrl(size = 512, seed = 20260101){
   const LOGO_SEED = 20260101; const logoDataUrl = generateProceduralLogoDataUrl(512, LOGO_SEED);
   const img = $('appLogo'); if(img) img.src = logoDataUrl;
   const fav = document.createElement('link'); fav.rel = 'icon'; fav.type = 'image/png'; fav.href = logoDataUrl; document.head.appendChild(fav);
-  const appleIcon = document.createElement('link'); appleIcon.rel = 'apple-touch-icon'; appleIcon.href = logoDataUrl; document.head.appendChild(appleIcon);
+  const appleIcon = document.createElement('link'); appleIcon.rel = 'apple-touch-icon'; appleIcon.href = 'icon-192.png'; document.head.appendChild(appleIcon);
   
-  const mf = { 
-    name: 'GOMEZ TV', short_name: 'GOMEZ TV', display: 'standalone', start_url: './', 
-    background_color: '#090a0c', theme_color: '#0b0c0e', 
-    icons: [
-      { src: logoDataUrl, sizes: '192x192', type: 'image/png', purpose: 'any' }, 
-      { src: logoDataUrl, sizes: '512x512', type: 'image/png', purpose: 'any maskable' }
-    ] 
-  };
-  
-  // Usar Data URI para el manifest (Mejor compatibilidad que Blob en algunos navegadores)
-  const manifestStr = encodeURIComponent(JSON.stringify(mf));
-  const link = document.createElement('link'); 
-  link.rel = 'manifest'; 
-  link.href = 'data:application/manifest+json;charset=utf-8,' + manifestStr; 
-  document.head.appendChild(link);
+  // Manifest y service worker son archivos reales (manifest.webmanifest y sw.js, junto a index.html)
+  const link = document.createElement('link'); link.rel = 'manifest'; link.href = 'manifest.webmanifest'; document.head.appendChild(link);
+  if('serviceWorker' in navigator && (location.protocol==='https:'||location.hostname==='localhost')){
+    window.addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
+  }
 })();
 
 /* =========================================================
@@ -675,6 +665,16 @@ $('channelOverlay').addEventListener('keydown',e=>{
  const n=items[i+(e.key==='ArrowDown'?1:-1)]; if(n){n.focus();n.scrollIntoView({block:'nearest'});e.preventDefault()} else if(e.key==='ArrowUp')$('channelModalSearch').focus();
 });
 
+/* Proxy opcional para canales HTTP o sin CORS (ver Worker). Dejar vacío si no se usa.
+   Ejemplo: 'https://mi-proxy.usuario.workers.dev/?url=' */
+const STREAM_PROXY='';
+function streamCandidates(url){
+ const list=[], secure=location.protocol==='https:';
+ list.push(secure&&/^http:\/\//i.test(url)?url.replace(/^http:/i,'https:'):url);
+ if(STREAM_PROXY)list.push(STREAM_PROXY+encodeURIComponent(url));
+ return list;
+}
+
 function playChannel(c){
  current=c; $('playingTitle').textContent=c.name; $('playingDesc').textContent=c.group||'TV en vivo'; renderTvFavorites();
  const l=$('nowLogo'); l.classList.add('hidden'); l.onload=()=>l.classList.remove('hidden'); let step=0;
@@ -683,12 +683,23 @@ function playChannel(c){
    l.onerror=()=>{ l.onerror=null; step++; if(step===1)l.src=proxyLogo(base); else l.classList.add('hidden'); };
    l.referrerPolicy='no-referrer'; l.src=base;
  }else{ l.onerror=null;l.removeAttribute('src'); }
- const v=$('video'); if(hls){hls.destroy();hls=null} v.pause();v.removeAttribute('src');v.load();
- if(/\.m3u8/i.test(c.url)&&window.Hls&&Hls.isSupported()){
-  hls=new Hls();hls.loadSource(c.url);hls.attachMedia(v);
-  hls.on(Hls.Events.MANIFEST_PARSED,()=>v.play().catch(()=>{}));
-  hls.on(Hls.Events.ERROR,(_,d)=>{if(d.fatal)$('playingDesc').textContent='No se pudo reproducir este canal.'});
- }else{v.src=c.url;v.play().catch(()=>{})}
+ const v=$('video'); if(hls){hls.destroy();hls=null} v.onerror=null; v.pause();v.removeAttribute('src');v.load();
+ const cands=streamCandidates(c.url);
+ const attempt=i=>{
+  if(current!==c)return;
+  if(i>=cands.length){$('playingDesc').textContent='No se pudo reproducir este canal (bloqueado por HTTP o CORS).';return}
+  if(hls){hls.destroy();hls=null}
+  const u=cands[i];
+  if(/\.m3u8/i.test(c.url)&&window.Hls&&Hls.isSupported()){
+   hls=new Hls();hls.loadSource(u);hls.attachMedia(v);
+   hls.on(Hls.Events.MANIFEST_PARSED,()=>v.play().catch(()=>{}));
+   hls.on(Hls.Events.ERROR,(_,d)=>{if(d.fatal)attempt(i+1)});
+  }else{
+   v.onerror=()=>{v.onerror=null;attempt(i+1)};
+   v.src=u;v.play().catch(()=>{});
+  }
+ };
+ attempt(0);
 }
 
 /* ---- Listas M3U ---- */
